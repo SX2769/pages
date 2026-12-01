@@ -62,7 +62,8 @@ export function run() {
   const rootCount = fs.readdirSync(DIR).filter(n => !n.startsWith('.')).length
   const big = files.filter(f => f.size > 3 * 1024 * 1024)
 
-  const key = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const _t = new Date(Date.now() + 8 * 3600 * 1000)
+  const key = _t.getUTCFullYear() + "-" + String(_t.getUTCMonth() + 1).padStart(2, "0") + "-" + String(_t.getUTCDate()).padStart(2, "0")
   let hasToday = false, todos = 0
   try { hasToday = fs.readFileSync(path.join(DIR, '日记.md'), 'utf8').includes('## ' + key) } catch {}
   try { todos = (fs.readFileSync(path.join(DIR, '工作日志.md'), 'utf8').match(/⏸/g) || []).length } catch {}
