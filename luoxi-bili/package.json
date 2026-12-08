@@ -1,0 +1,22 @@
+{
+  "name": "@luoxi/plugin-bili",
+  "version": "0.1.0",
+  "description": "洛汐看视频：给一个 BV 号，取回视频资料、热门评论、弹幕，免去逐个读屏。",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "cordis.patch.yml", "package.json"],
+  "engines": {
+    "dsh": "0.2.1-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
