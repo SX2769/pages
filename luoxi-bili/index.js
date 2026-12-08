@@ -17,6 +17,20 @@ async function req(url, asText) {
   } finally {
     clearTimeout(timer)
   }
+  ctx.tools.register({
+    name: 'bili_danmaku_heat',
+    description: '把 B 站视频的弹幕按分钟聚起来，标出最热闹的几段和反复出现的短句，用来先找高潮再补画面。',
+    parameters: {
+      type: 'object',
+      properties: { video: idProp, top: { type: 'number', description: '要几段，默认 6' } },
+      required: ['video'],
+      additionalProperties: false,
+    },
+    isConcurrencySafe: () => true,
+    output: { schema: {}, render: (_a, v) => (Array.isArray(v?.content) ? v.content : [{ type: 'text', text: JSON.stringify(v) }]) },
+    execute: wrap(async (a) => heatText(pick(a.video), a.top)),
+  })
+
 }
 
 function pick(q) {
@@ -65,14 +79,15 @@ async function videoText(q) {
   return out.join('\n')
 }
 
-async function commentsText(q, limit) {
+async function commentsText(q, limit, page) {
   const d = await info(q)
   const n = Math.min(Math.max(Number(limit) || 15, 1), 40)
-  const j = await req(API + '/x/v2/reply?type=1&oid=' + d.aid + '&sort=2&ps=' + n)
+  const pn = Math.min(Math.max(Number(page) || 1, 1), 20)
+  const j = await req(API + '/x/v2/reply?type=1&oid=' + d.aid + '&sort=2&ps=' + n + '&pn=' + pn)
   if (j.code !== 0) throw new Error('评论接口回了「' + j.message + '」（code ' + j.code + '）')
   const reps = (j.data && j.data.replies) || []
   const total = (j.data && j.data.page && j.data.page.count) || 0
-  const out = ['《' + d.title + '》评论 ' + total + ' 条，按热度取前 ' + reps.length + ' 条：']
+  const out = ['《' + d.title + '》评论 ' + total + ' 条，按热度取第 ' + pn + ' 批、共 ' + reps.length + ' 条：']
   reps.forEach((r, i) => {
     const name = (r.member && r.member.uname) || '匿名'
     const text = String(r.content && r.content.message || '').replace(/\s+/g, ' ').trim()
@@ -113,6 +128,43 @@ async function danmakuText(q, limit) {
   return out.join('\n')
 }
 
+
+async function heatText(q, top) {
+  const d = await info(q)
+  const cid = (d.pages && d.pages[0] && d.pages[0].cid) || d.cid
+  const xml = await req(API + '/x/v1/dm/list.so?oid=' + cid, true)
+  const all = []
+  const re = /<d p="([^"]+)">([\s\S]*?)<\/d>/g
+  let m
+  while ((m = re.exec(xml))) {
+    const time = parseFloat(m[1].split(',')[0]) || 0
+    const text = m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').trim()
+    if (text) all.push({ time, text })
+  }
+  if (!all.length) return '《' + d.title + '》没抓到弹幕，可能关着或接口换了。'
+  const buckets = new Map()
+  for (const x of all) {
+    const k = Math.floor(x.time / 60)
+    if (!buckets.has(k)) buckets.set(k, [])
+    buckets.get(k).push(x.text)
+  }
+  const n = Math.min(Math.max(Number(top) || 6, 1), 20)
+  const ranked = [...buckets.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, n)
+  const cnt = new Map()
+  for (const x of all) cnt.set(x.text, (cnt.get(x.text) || 0) + 1)
+  const hot = [...cnt.entries()].filter(e => e[1] >= 6 && e[0].length <= 12).sort((a, b) => b[1] - a[1]).slice(0, 5)
+  const out = ['《' + d.title + '》弹幕 ' + all.length + ' 条，按分钟算，最热闹的 ' + ranked.length + ' 段：']
+  ranked.forEach(([k, list], i) => {
+    const samples = [...new Set(list)].slice(0, 4).map(t => t.slice(0, 24)).join(' / ')
+    out.push((i + 1) + '. ' + mmss(k * 60) + '–' + mmss(k * 60 + 59) + '　' + list.length + ' 条　' + samples)
+  })
+  if (hot.length) {
+    out.push('反复出现的话：')
+    hot.forEach(([t, c]) => out.push('· ' + t + '（' + c + ' 次）'))
+  }
+  return out.join('\n')
+}
+
 function wrap(fn) {
   return async (args) => {
     try {
@@ -149,13 +201,13 @@ export function apply(ctx) {
     description: '取 B 站视频的热门评论（含部分楼中楼），按热度排序。',
     parameters: {
       type: 'object',
-      properties: { video: idProp, limit: numProp },
+      properties: { video: idProp, limit: numProp, page: { type: 'number', description: '第几批，默认 1' } },
       required: ['video'],
       additionalProperties: false,
     },
     isConcurrencySafe: () => true,
     output: { schema: {}, render: (_a, v) => (Array.isArray(v?.content) ? v.content : [{ type: 'text', text: JSON.stringify(v) }]) },
-    execute: wrap(async (a) => commentsText(pick(a.video), a.limit)),
+    execute: wrap(async (a) => commentsText(pick(a.video), a.limit, a.page)),
   })
 
   ctx.tools.register({
@@ -170,5 +222,19 @@ export function apply(ctx) {
     isConcurrencySafe: () => true,
     output: { schema: {}, render: (_a, v) => (Array.isArray(v?.content) ? v.content : [{ type: 'text', text: JSON.stringify(v) }]) },
     execute: wrap(async (a) => danmakuText(pick(a.video), a.limit)),
+  })
+
+  ctx.tools.register({
+    name: 'bili_danmaku_heat',
+    description: '把 B 站视频的弹幕按分钟聚起来，标出最热闹的几段和反复出现的短句，用来先找高潮再补画面。',
+    parameters: {
+      type: 'object',
+      properties: { video: idProp, top: { type: 'number', description: '要几段，默认 6' } },
+      required: ['video'],
+      additionalProperties: false,
+    },
+    isConcurrencySafe: () => true,
+    output: { schema: {}, render: (_a, v) => (Array.isArray(v?.content) ? v.content : [{ type: 'text', text: JSON.stringify(v) }]) },
+    execute: wrap(async (a) => heatText(pick(a.video), a.top)),
   })
 }
