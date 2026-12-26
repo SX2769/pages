@@ -295,6 +295,32 @@ async function sendPmText(a) {
   }
 }
 
+async function relationText(a) {
+  const uid = String(a.uid || '').trim()
+  if (!/^\d+$/.test(uid)) throw new Error('要给我对方的 UID（数字）')
+  const act = String(a.action || 'follow').toLowerCase() === 'unfollow' ? '2' : '1'
+  const { jar, cookie } = loadCookie()
+  if (!jar.bili_jct) throw new Error('登录态里没有 bili_jct，可能要重新扫码')
+  const form = new URLSearchParams({ fid: uid, act, re_src: '11', csrf: jar.bili_jct })
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 12000)
+  try {
+    const r = await fetch('https://api.bilibili.com/x/relation/modify', {
+      method: 'POST',
+      headers: { 'User-Agent': UA, 'Referer': 'https://www.bilibili.com/', Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form,
+      signal: ctl.signal,
+    })
+    if (!r.ok) throw new Error('HTTP ' + r.status)
+    const j = await r.json()
+    if (j.code !== 0) throw new Error('B 站回了「' + j.message + '」（code ' + j.code + '）')
+    const name = await cardName(uid)
+    return (act === '1' ? '已关注 ' : '已取关 ') + (name || uid)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 function wrap(fn) {
   return async (args) => {
     try {
@@ -396,5 +422,14 @@ export function apply(ctx) {
     isConcurrencySafe: () => false,
     output: { schema: {}, render },
     execute: wrap((a) => sendPmText(a)),
+  })
+
+  ctx.tools.register({
+    name: 'bili_follow',
+    description: '关注（或取关）一个 B 站用户：给对方的 UID，action 默认 follow，可传 unfollow。',
+    parameters: { type: 'object', properties: { uid: { type: 'string', description: '对方的 UID（数字）' }, action: { type: 'string', description: 'follow（默认）或 unfollow' } }, required: ['uid'], additionalProperties: false },
+    isConcurrencySafe: () => false,
+    output: { schema: {}, render },
+    execute: wrap((a) => relationText(a)),
   })
 }
