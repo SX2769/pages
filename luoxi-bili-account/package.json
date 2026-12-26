@@ -1,0 +1,22 @@
+{
+  "name": "@luoxi/plugin-bili-account",
+  "version": "0.1.0",
+  "description": "洛汐的 B 站账号（只读）：账号概况、回复/@/点赞消息、收藏夹。登录态读私有文件 bili_login.json。",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "cordis.patch.yml", "package.json"],
+  "engines": {
+    "dsh": "0.2.1-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
