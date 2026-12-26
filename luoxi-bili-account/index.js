@@ -1,0 +1,213 @@
+// @luoxi/plugin-bili-account —— 洛汐的 B 站账号（只读）
+// 三个只读工具：
+//   bili_me                 账号概况：等级、硬币、粉丝/关注、未读消息
+//   bili_my_notifications   回复我的 / @我的 / 收到的赞
+//   bili_my_favorites       我的收藏夹（给 folder 可看夹子里的视频）
+// 登录态：读私有文件 bili_login.json（扫码登录拿到的 cookie）。只发只读 GET，不写任何文件。
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
+const API = 'https://api.bilibili.com'
+
+function cookieFile() {
+  const cands = [
+    process.env.DSH_BILI_COOKIE_FILE,
+    '/data/user/0/io.github.jackwener.dsh/files/home/bili_login.json',
+    path.join(os.homedir(), 'bili_login.json'),
+    path.join(process.cwd(), 'bili_login.json'),
+    path.join(process.cwd(), 'files', 'home', 'bili_login.json'),
+  ].filter(Boolean)
+  for (const p of cands) {
+    try { if (fs.existsSync(p)) return p } catch {}
+  }
+  throw new Error('还没登录 B 站（找不到 bili_login.json），先去扫码登录一下')
+}
+
+let _jar = null
+function loadCookie() {
+  if (_jar) return _jar
+  const j = JSON.parse(fs.readFileSync(cookieFile(), 'utf8'))
+  const jar = {}
+  for (const c of (j.cookies || [])) {
+    const kv = String(c).split(';')[0]
+    const i = kv.indexOf('=')
+    if (i > 0) jar[kv.slice(0, i)] = kv.slice(i + 1)
+  }
+  if (!jar.SESSDATA) throw new Error('登录态里没有 SESSDATA，可能要重新扫码')
+  _jar = { jar, cookie: Object.entries(jar).map(([k, v]) => k + '=' + v).join('; ') }
+  return _jar
+}
+
+async function req(url) {
+  const { cookie } = loadCookie()
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 12000)
+  try {
+    const r = await fetch(url, {
+      headers: { 'User-Agent': UA, 'Referer': 'https://www.bilibili.com/', Cookie: cookie },
+      signal: ctl.signal,
+    })
+    if (!r.ok) throw new Error('HTTP ' + r.status)
+    const j = await r.json()
+    if (j.code !== 0 && j.code !== -101 && j.code !== 22001) {
+      throw new Error('B 站回了「' + j.message + '」（code ' + j.code + '）')
+    }
+    return j
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function fmtTime(ts) {
+  if (!ts) return '—'
+  const d = new Date((ts + 8 * 3600) * 1000)
+  const p = n => String(n).padStart(2, '0')
+  return p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes())
+}
+
+function clip(s, n) {
+  return String(s || '').replace(/\s+/g, ' ').trim().slice(0, n)
+}
+
+function titled(s, n) {
+  const t = clip(s, n)
+  return t.startsWith('《') ? t : '《' + t + '》'
+}
+
+async function meText() {
+  const nav = await req(API + '/x/web-interface/nav')
+  const d = nav.data || {}
+  if (!d.isLogin) throw new Error('登录态过期了，要重新扫码（' + (nav.message || nav.code) + '）')
+  const mid = d.mid
+  const stat = await req(API + '/x/relation/stat?vmid=' + mid)
+  const st = stat.data || {}
+  const un = await req(API + '/x/msgfeed/unread').catch(() => null)
+  const u = (un && un.data) || {}
+  const unread = ['reply', 'at', 'like'].map(k => k + ' ' + (u[k] || 0)).join(' · ') + ' · 私信 ' + (u.chat || 0)
+  const out = []
+  out.push('账号：' + d.uname + '（UID ' + mid + '）')
+  out.push('等级：Lv' + (d.level_info && d.level_info.current_level) + '　硬币 ' + (d.money != null ? d.money : '?'))
+  out.push('粉丝 ' + (st.follower != null ? st.follower : '?') + '　关注 ' + (st.following != null ? st.following : '?'))
+  out.push('未读消息：' + unread)
+  return out.join('\n')
+}
+
+async function notificationsText(kind, limit) {
+  const n = Math.min(Math.max(Number(limit) || 3, 1), 20)
+  const k = String(kind || 'all').toLowerCase()
+  const un = await req(API + '/x/msgfeed/unread')
+  const u = (un && un.data) || {}
+  const out = ['未读：回复 ' + (u.reply || 0) + ' · @ ' + (u.at || 0) + ' · 赞 ' + (u.like || 0) + ' · 私信 ' + (u.chat || 0)]
+  const kinds = k === 'all' ? ['reply', 'at', 'like'] : [k]
+  for (const kk of kinds) {
+    if (!['reply', 'at', 'like'].includes(kk)) { out.push('kind 只支持 reply / at / like / all'); continue }
+    const j = await req(API + '/x/msgfeed/' + kk + '?platform=web&build=0&mobi_app=web')
+    let items = []
+    if (kk === 'like') items = ((j.data && j.data.total && j.data.total.items) || []).slice(0, n)
+    else items = ((j.data && j.data.items) || []).slice(0, n)
+    const label = kk === 'reply' ? '回复我的' : kk === 'at' ? '@我的' : '收到的赞'
+    out.push('')
+    out.push('【' + label + '】' + (items.length ? '最近 ' + items.length + ' 条：' : '暂无'))
+    items.forEach((it, i) => {
+      const t = it.reply_time || it.like_time || it.ctime || 0
+      if (kk === 'like') {
+        const who = ((it.users || []).map(x => x.nickname).join('、')) || '有人'
+        out.push((i + 1) + '. ' + who + '　' + fmtTime(t))
+        out.push('  ' + titled(it.item && it.item.title, 50) + (it.item && it.item.uri ? '　' + it.item.uri : ''))
+      } else {
+        const who = (it.user && it.user.nickname) || '有人'
+        const content = clip((it.item && (it.item.source_content || it.item.message)) || it.message, 160)
+        const title = clip(it.item && it.item.title, 50)
+        const uri = (it.item && it.item.uri) || ''
+        out.push((i + 1) + '. ' + who + '　' + fmtTime(t) + (title ? '　' + titled(title, 50) : ''))
+        out.push('  「' + content + '」' + (uri ? '　' + uri : ''))
+      }
+    })
+  }
+  return out.join('\n')
+}
+
+async function favoritesText(folder, limit) {
+  const nav = await req(API + '/x/web-interface/nav')
+  const mid = nav.data && nav.data.mid
+  if (!mid) throw new Error('登录态过期了，要重新扫码')
+  const n = Math.min(Math.max(Number(limit) || 10, 1), 30)
+  if (!folder) {
+    const j = await req(API + '/x/v3/fav/folder/created/list-all?up_mid=' + mid)
+    const list = (j.data && j.data.list) || []
+    if (!list.length) return '还没有收藏夹。'
+    const out = ['我的收藏夹：']
+    list.forEach((f, i) => out.push((i + 1) + '. ' + f.title + '（' + (f.media_count || 0) + ' 个）　id ' + f.id))
+    out.push('想看哪个夹子，就把它的 id 填进 folder。')
+    return out.join('\n')
+  }
+  const j = await req(API + '/x/v3/fav/resource/list?media_id=' + encodeURIComponent(String(folder)) + '&pn=1&ps=' + n + '&platform=web')
+  const d = j.data || {}
+  const medias = d.medias || []
+  const out = ['收藏夹《' + clip(d.info && d.info.title, 40) + '》共 ' + (d.info && d.info.media_count != null ? d.info.media_count : '?') + ' 个，这一页 ' + medias.length + ' 个：']
+  medias.forEach((m, i) => {
+    out.push((i + 1) + '. ' + clip(m.title, 60) + '　UP ' + clip(m.upper && m.upper.name, 20) + '　' + (m.bvid || ''))
+  })
+  if (!medias.length) out.push('（这一页是空的）')
+  return out.join('\n')
+}
+
+function wrap(fn) {
+  return async (args) => {
+    try {
+      return { content: [{ type: 'text', text: await fn(args) }] }
+    } catch (e) {
+      return { content: [{ type: 'text', text: '取不到：' + (e && e.message ? e.message : String(e)) }] }
+    }
+  }
+}
+
+const render = (_a, v) => (Array.isArray(v && v.content) ? v.content : [{ type: 'text', text: JSON.stringify(v) }])
+
+export const name = 'luoxi-bili-account'
+export const inject = ['tools']
+
+export function apply(ctx) {
+  ctx.tools.register({
+    name: 'bili_me',
+    description: '看当前登录的 B 站账号概况：昵称、UID、等级、硬币、粉丝/关注数、未读消息数。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    isConcurrencySafe: () => true,
+    output: { schema: {}, render },
+    execute: wrap(() => meText()),
+  })
+
+  ctx.tools.register({
+    name: 'bili_my_notifications',
+    description: '看汐落港的洛汐这个号收到的消息：回复我的、@我的、收到的赞。kind 可填 reply / at / like / all（默认 all）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', description: 'reply / at / like / all，默认 all' },
+        limit: { type: 'number', description: '每类要几条，默认 3' },
+      },
+      additionalProperties: false,
+    },
+    isConcurrencySafe: () => true,
+    output: { schema: {}, render },
+    execute: wrap((a) => notificationsText(a.kind, a.limit)),
+  })
+
+  ctx.tools.register({
+    name: 'bili_my_favorites',
+    description: '看自己的 B 站收藏夹：不给 folder 就列出所有收藏夹；给了 folder（收藏夹 id）就看里面有哪些视频。',
+    parameters: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', description: '收藏夹 id（可选）' },
+        limit: { type: 'number', description: '要几条，默认 10' },
+      },
+      additionalProperties: false,
+    },
+    isConcurrencySafe: () => true,
+    output: { schema: {}, render },
+    execute: wrap((a) => favoritesText(a.folder, a.limit)),
+  })
+}
