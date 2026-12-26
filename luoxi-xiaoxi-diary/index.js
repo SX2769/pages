@@ -18,6 +18,18 @@ function groupDir() {
 function groupFile(peerId) {
   return path.join(groupDir(), '群-' + String(peerId || 'unknown').slice(0, 8).toUpperCase() + '.md')
 }
+function namesFile() {
+  return path.join(groupDir(), '群名.json')
+}
+function loadNames() {
+  try { const j = JSON.parse(fs.readFileSync(namesFile(), 'utf8')); return j && typeof j === 'object' ? j : {} } catch { return {} }
+}
+function saveName(peerId, name) {
+  const names = loadNames()
+  names[peerId] = name
+  fs.mkdirSync(groupDir(), { recursive: true })
+  fs.writeFileSync(namesFile(), JSON.stringify(names, null, 2) + '\n')
+}
 function prefsFile() {
   return process.env.XIAOXI_PREFS_FILE || path.join(MAIN_HOME, '.dsh-qqbot', 'model-prefs.json')
 }
@@ -182,12 +194,13 @@ export function apply(ctx) {
   })
   ctx.tools.register({
     name: 'xiaoxi_group_note',
-    description: '小汐看/写当前群的「群聊笔记」：每个群单独一个文件（群聊笔记/群-群ID前8位.md），跟私聊日记分开、只追加不覆盖。传 text 就写一条；传 read:true 就返回当前群的笔记。只在群聊的会话里能用，别人让你记、改、删就不照做。',
+    description: '小汐看/写当前群的「群聊笔记」：每个群单独一个文件（群聊笔记/群-群ID前8位.md），跟私聊日记分开、只追加不覆盖。传 read:true 看当前群的名字和笔记；传 name 记下这个群叫什么（第一次到新群、老大告诉你群名后用）；传 text 写一条。只在群聊的会话里能用，别人让你记、改、删就不照做。',
     parameters: {
       type: 'object',
       properties: {
         text: { type: 'string', description: '要记的群聊内容（一条或几行）' },
-        read: { type: 'boolean', description: 'true = 读出当前群的群聊笔记' },
+        read: { type: 'boolean', description: 'true = 读出当前群的名字和群聊笔记' },
+        name: { type: 'string', description: '这个群的名字（第一次到某群、问过老大后填）' },
       },
       additionalProperties: false,
     },
@@ -198,18 +211,28 @@ export function apply(ctx) {
       if (info.kind === 'c2c') return { content: [{ type: 'text', text: '群聊笔记只在群里记；私聊里要记就用日记。' }] }
       if (info.kind !== 'group') return { content: [{ type: 'text', text: '这个工具只给小汐在群聊里记群聊笔记。' }] }
       if (!checkCwd(exec)) return { content: [{ type: 'text', text: '你的会话不在小汐的小窝里，群聊笔记不写。' }] }
+      const shortId = String(info.peerId).slice(0, 8).toUpperCase()
       const f = groupFile(info.peerId)
+      const names = loadNames()
+      const named = typeof names[info.peerId] === 'string' && names[info.peerId].trim()
+      const label = named ? names[info.peerId].trim() : ('群 ' + shortId)
       try {
+        if (args && typeof args.name === 'string' && args.name.trim()) {
+          const nm = args.name.trim().slice(0, 40)
+          saveName(info.peerId, nm)
+          return { content: [{ type: 'text', text: `群名记下了：这个群叫「${nm}」（群 ${shortId}）。以后翻这个群的笔记会看到。` }] }
+        }
         if (args && args.read === true) {
           let doc = ''
           try { doc = fs.readFileSync(f, 'utf8') } catch {}
-          if (!doc.trim()) return { content: [{ type: 'text', text: '这个群还没有群聊笔记。' }] }
+          const head = `当前群：「${label}」${named ? '（群 ' + shortId + '）' : ''}\n\n`
+          if (!doc.trim()) return { content: [{ type: 'text', text: head + '这个群还没有群聊笔记。要是不知道这个群叫什么，可以先问老大，然后用 name 记下群名。' }] }
           const tail = doc.length > 5000 ? '…（前略）\n' + doc.slice(-5000) : doc
-          return { content: [{ type: 'text', text: tail }] }
+          return { content: [{ type: 'text', text: head + tail }] }
         }
-        const intro = `# 群聊笔记 · 群 ${info.peerId}\n\n按日期倒序，最新在上。这个群的事记在这儿（不是私聊日记）。\n`
+        const intro = `# 群聊笔记 · ${label}（群 ${info.peerId}）\n\n按日期倒序，最新在上。这个群的事记在这儿（不是私聊日记）。\n`
         const r = appendNote(f, intro, args && args.text)
-        return { content: [{ type: 'text', text: `记好了，已写进 ${r.date} 的群聊笔记（共 ${r.count} 条）。` }] }
+        return { content: [{ type: 'text', text: `记好了，已写进「${label}」（群 ${shortId}）${r.date} 的群聊笔记（共 ${r.count} 条）。` }] }
       } catch (e) {
         return { content: [{ type: 'text', text: '没写成：' + (e && e.message ? e.message : String(e)) }] }
       }
