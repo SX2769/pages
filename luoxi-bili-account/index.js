@@ -60,6 +60,60 @@ async function req(url) {
   }
 }
 
+async function post(url, params) {
+  const { jar, cookie } = loadCookie()
+  if (!jar.bili_jct) throw new Error('登录态里没有 bili_jct，可能要重新扫码')
+  const body = new URLSearchParams({ ...params, csrf: jar.bili_jct, csrf_token: jar.bili_jct })
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 12000)
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'User-Agent': UA, 'Referer': 'https://www.bilibili.com/', Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+      signal: ctl.signal,
+    })
+    if (!r.ok) throw new Error('HTTP ' + r.status)
+    const j = await r.json()
+    if (j.code !== 0) throw new Error('B 站回了「' + j.message + '」（code ' + j.code + '）')
+    return j
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function pickVideo(q) {
+  const s = String(q || '').trim()
+  let m = s.match(/BV[0-9A-Za-z]{10}/)
+  if (m) return { bvid: m[0] }
+  m = s.match(/av(\d+)/i)
+  if (m) return { aid: m[1] }
+  if (/^\d+$/.test(s)) return { aid: s }
+  throw new Error('认不出这个视频号：' + s + '（BV 号、av 号、视频链接都行）')
+}
+
+async function videoInfo(q) {
+  const v = pickVideo(q)
+  const url = v.bvid ? API + '/x/web-interface/view?bvid=' + v.bvid : API + '/x/web-interface/view?aid=' + v.aid
+  const j = await req(url)
+  return j.data
+}
+
+async function addCommentText(a) {
+  const msg = String(a.message || '').trim()
+  if (!msg) throw new Error('评论内容是空的')
+  if (msg.length > 1000) throw new Error('评论太长了（' + msg.length + ' 字，上限 1000）')
+  const d = await videoInfo(a.video)
+  const params = { type: 1, oid: d.aid, message: msg, plat: 1 }
+  if (a.root) {
+    params.root = Number(a.root)
+    params.parent = Number(a.parent || a.root)
+  }
+  const j = await post(API + '/x/v2/reply/add', params)
+  const rpid = (j.data && (j.data.rpid || (j.data.reply && j.data.reply.rpid))) || ''
+  return '已发评论：' + (rpid ? 'rpid ' + rpid : '成功') + '｜' + titled(d.title, 50) + '\n内容：' + clip(msg, 200)
+}
+
 function fmtTime(ts) {
   if (!ts) return '—'
   const d = new Date((ts + 8 * 3600) * 1000)
@@ -209,5 +263,24 @@ export function apply(ctx) {
     isConcurrencySafe: () => true,
     output: { schema: {}, render },
     execute: wrap((a) => favoritesText(a.folder, a.limit)),
+  })
+
+  ctx.tools.register({
+    name: 'bili_post_comment',
+    description: '给 B 站视频发一条评论（或回复某条评论）。注意：这是对外发言，必须先让老大看过内容并点头，才能调用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        video: { type: 'string', description: '视频的 BV 号、av 号或链接' },
+        message: { type: 'string', description: '评论内容' },
+        root: { type: 'string', description: '可选：回复某条评论时，顶层评论的 rpid' },
+        parent: { type: 'string', description: '可选：回复某条评论时，对方那条评论的 rpid（默认同 root）' },
+      },
+      required: ['video', 'message'],
+      additionalProperties: false,
+    },
+    isConcurrencySafe: () => false,
+    output: { schema: {}, render },
+    execute: wrap((a) => addCommentText(a)),
   })
 }
