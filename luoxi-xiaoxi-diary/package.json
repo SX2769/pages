@@ -1,7 +1,7 @@
 {
   "name": "@luoxi/plugin-xiaoxi-diary",
-  "version": "0.1.1",
-  "description": "小汐的日记工具：只在她和老大私聊时追加写自己的日记.md，不用审批；群聊和别处调不动。",
+  "version": "0.2.0",
+  "description": "小汐的日记本 + 护栏：只在她和老大私聊时追加写日记.md（不用审批），只在群里追加写群聊笔记.md；她那边只能用这几样、读自己小窝和查公开资料，bash/主小窝/私有文件/发文件/设备工具一律拦下。",
   "type": "module",
   "private": true,
   "license": "MIT",
