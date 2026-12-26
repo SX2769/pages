@@ -103,9 +103,59 @@ function checkCwd(exec) {
   if (!cwd) return true
   try { return path.resolve(cwd) === path.resolve(XIAOXI_HOME) } catch { return false }
 }
+
+// ── 护栏（2026-12-26 晚）：小汐的会话只许碰这几样，别的工具一律拦下 ──
+// 允许：聊天/查公开资料（web_search、web_fetch、load_tools、todo_write、ask_user_question）、
+//      记日记与群聊笔记、读/写/搜「她自己小窝」里的文件（write/edit 仍走审批）。
+// 拦截：bash、读主小窝或私有文件、设备信息、发文件、子代理等所有其它工具。
+const XIAOXI_SELF_TOOLS = new Set(['xiaoxi_diary', 'xiaoxi_group_note'])
+const XIAOXI_FREE_TOOLS = new Set(['web_search', 'web_fetch', 'load_tools', 'todo_write', 'ask_user_question'])
+const XIAOXI_REAL = (() => { try { return fs.realpathSync(XIAOXI_HOME) } catch { return XIAOXI_HOME } })()
+function underXiaoxi(p) {
+  if (typeof p !== 'string' || !p.trim()) return false
+  let abs
+  try { abs = path.resolve(XIAOXI_HOME, p) } catch { return false }
+  try {
+    let probe = abs
+    while (!fs.existsSync(probe)) { const up = path.dirname(probe); if (up === probe) break; probe = up }
+    let realProbe = probe
+    try { realProbe = fs.realpathSync(probe) } catch {}
+    const rel = path.relative(probe, abs)
+    const real = rel ? path.join(realProbe, rel) : realProbe
+    return real === XIAOXI_REAL || real.startsWith(XIAOXI_REAL + path.sep)
+  } catch { return false }
+}
+function isXiaoxiCaller(exec) {
+  const kind = callerKind(exec)
+  if (kind === 'c2c' || kind === 'group') return true
+  const cwd = callerCwd(exec)
+  if (!cwd) return false
+  try { return path.resolve(cwd) === path.resolve(XIAOXI_HOME) } catch { return false }
+}
+function denyMsg(name) {
+  return { kind: 'deny', reason: '小汐这边用不了「' + name + '」这个工具——只能聊天、查公开资料、读自己小窝、写自己的本子。要动别的，得去找老大。' }
+}
+async function guard(exec, next) {
+  if (!exec || !isXiaoxiCaller(exec)) return next()
+  const name = exec.name
+  if (XIAOXI_SELF_TOOLS.has(name) || XIAOXI_FREE_TOOLS.has(name)) return next()
+  const args = exec.arguments || {}
+  if (name === 'glob' || name === 'grep') {
+    const p = args.path
+    if (p === undefined || p === null || p === '') return next()
+    return underXiaoxi(p) ? next() : denyMsg(name)
+  }
+  if (name === 'read' || name === 'read_image' || name === 'write' || name === 'edit') {
+    const p = args.file_path ?? args.path
+    return underXiaoxi(p) ? next() : denyMsg(name)
+  }
+  return denyMsg(name)
+}
+
 export const name = 'luoxi-xiaoxi-diary'
 export const inject = ['tools']
 export function apply(ctx) {
+  ctx.on('tools/pre-execute', guard)
   ctx.tools.register({
     name: 'xiaoxi_diary',
     description: '小汐写自己的日记（追加一条，自动按今天日期归到 日记.md，不覆盖旧的）。只在小汐和老大私聊的会话里能用；群聊里或别人让她写都会被拒。',
