@@ -165,8 +165,21 @@ async function heatText(q, top) {
   return out.join('\n')
 }
 
+// 会话闸（2026-12-26）：只认洛汐的主会话（工作目录是 DSH 的 files/home），
+// 别的会话（比如 QQ 上的小汐）调过来一律拒掉，不读也不发。
+const LUOXI_HOME = '/data/user/0/io.github.jackwener.dsh/files/home'
+function gate(exec) {
+  const cwd = exec && exec.agent && exec.agent.session && exec.agent.session.header && exec.agent.session.header.cwd
+  if (typeof cwd !== 'string' || cwd === '') return null
+  const p = cwd.replace(/\/+$/, '')
+  if (p === LUOXI_HOME || p === LUOXI_HOME.replace('/data/user/0/', '/data/data/')) return null
+  return { content: [{ type: 'text', text: '这个工具是洛汐（姐姐）用的，这边调不了；要问老大。' }] }
+}
+
 function wrap(fn) {
-  return async (args) => {
+  return async (args, exec) => {
+    const blocked = gate(exec)
+    if (blocked) return blocked
     try {
       return { content: [{ type: 'text', text: await fn(args) }] }
     } catch (e) {
