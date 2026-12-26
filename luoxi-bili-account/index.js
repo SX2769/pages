@@ -233,7 +233,7 @@ async function sessionsText(limit) {
   for (let i = 0; i < list.length; i++) {
     const s = list[i]
     const name = await cardName(s.talker_id)
-    out.push((i + 1) + '. ' + (name || '未知') + '（uid ' + s.talker_id + '）' + (s.unread_count ? '　未读 ' + s.unread_count : '') + '　' + fmtTime(Math.floor((s.session_ts || 0) / 1000)))
+    out.push((i + 1) + '. ' + (name || '未知') + '（uid ' + s.talker_id + '）' + (s.unread_count ? '　未读 ' + s.unread_count : '') + '　' + fmtTime(Math.floor((s.session_ts || 0) / 1000000)))
     out.push('   ' + clip(pmPreview(s.last_msg || {}), 60))
   }
   return out.join('\n')
@@ -251,7 +251,7 @@ async function pmText(talker, limit) {
   const out = ['和 ' + (name || t) + ' 的私信（最近 ' + msgs.length + ' 条）：']
   for (const m of [...msgs].reverse()) {
     const mine = String(m.sender_uid) === myUid
-    out.push((mine ? '我' : (name || t)) + ' ' + fmtTime(Math.floor((m.timestamp || 0) / 1000)) + '：' + clip(pmPreview(m), 120))
+    out.push((mine ? '我' : (name || t)) + ' ' + fmtTime(m.timestamp || 0) + '：' + clip(pmPreview(m), 120))
   }
   return out.join('\n')
 }
