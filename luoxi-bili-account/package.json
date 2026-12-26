@@ -1,6 +1,6 @@
 {
   "name": "@luoxi/plugin-bili-account",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "洛汐的 B 站账号：只读（账号概况/消息/收藏夹/私信）＋发评论＋发私信＋关注/取关（对外动作须经老大点头）。登录态读私有文件 bili_login.json。",
   "type": "module",
   "private": true,
