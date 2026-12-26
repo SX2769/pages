@@ -264,13 +264,21 @@ async function sendPmText(a) {
   if (text.length > 500) throw new Error('私信太长了（' + text.length + ' 字，上限 500）')
   const { jar, cookie } = loadCookie()
   if (!jar.bili_jct) throw new Error('登录态里没有 bili_jct，可能要重新扫码')
+  const sender = String(jar.DedeUserID || '')
+  if (!sender) throw new Error('登录态里没有 DedeUserID，可能要重新扫码')
+  const devId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = (Math.random() * 16) | 0
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16).toUpperCase()
+  })
   const form = new URLSearchParams({
-    'msg[content]': JSON.stringify({ content: text }),
-    'msg[msg_type]': '1',
+    'msg[sender_uid]': sender,
     'msg[receiver_id]': uid,
     'msg[receiver_type]': '1',
+    'msg[msg_type]': '1',
+    'msg[msg_status]': '0',
+    'msg[dev_id]': devId,
     'msg[timestamp]': String(Math.floor(Date.now() / 1000)),
-    'msg[dev_id]': '3727842191532',
+    'msg[content]': JSON.stringify({ content: text }),
     'csrf': jar.bili_jct,
     'csrf_token': jar.bili_jct,
     'build': '0',
