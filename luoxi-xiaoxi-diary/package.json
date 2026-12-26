@@ -1,6 +1,6 @@
 {
   "name": "@luoxi/plugin-xiaoxi-diary",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "小汐的日记工具：只在她和老大私聊时追加写自己的日记.md，不用审批；群聊和别处调不动。",
   "type": "module",
   "private": true,
@@ -8,12 +8,14 @@
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
     "cordis.patch.yml",
-    "package.json"
+    "package.json",
+    "locale"
   ],
   "engines": {
     "dsh": "0.2.1-rc.5"
