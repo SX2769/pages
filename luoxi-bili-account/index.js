@@ -208,6 +208,93 @@ async function favoritesText(folder, limit) {
   return out.join('\n')
 }
 
+async function cardName(mid) {
+  try {
+    const j = await req(API + '/x/web-interface/card?mid=' + encodeURIComponent(String(mid)))
+    return (j.data && j.data.card && j.data.card.name) || ''
+  } catch { return '' }
+}
+
+function pmPreview(m) {
+  try {
+    const c = JSON.parse(m.content || '{}')
+    if (m.msg_type === 1) return c.content || ''
+    if (m.msg_type === 10) return '[系统] ' + (c.text || c.title || '')
+    return '[消息类型 ' + m.msg_type + ']'
+  } catch { return '[消息]' }
+}
+
+async function sessionsText(limit) {
+  const n = Math.min(Math.max(Number(limit) || 10, 1), 30)
+  const j = await req('https://api.vc.bilibili.com/session_svr/v1/session_svr/get_sessions?session_type=1&group_id=0&build=0&mobi_app=web&size=' + n)
+  const list = (j.data && j.data.session_list) || []
+  if (!list.length) return '还没有私信会话。'
+  const out = ['私信会话 ' + list.length + ' 个：']
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i]
+    const name = await cardName(s.talker_id)
+    out.push((i + 1) + '. ' + (name || '未知') + '（uid ' + s.talker_id + '）' + (s.unread_count ? '　未读 ' + s.unread_count : '') + '　' + fmtTime(Math.floor((s.session_ts || 0) / 1000)))
+    out.push('   ' + clip(pmPreview(s.last_msg || {}), 60))
+  }
+  return out.join('\n')
+}
+
+async function pmText(talker, limit) {
+  const t = String(talker || '').trim()
+  if (!/^\d+$/.test(t)) throw new Error('要给我对方的 UID（数字）')
+  const n = Math.min(Math.max(Number(limit) || 10, 1), 30)
+  const j = await req('https://api.vc.bilibili.com/svr_sync/v1/svr_sync/fetch_session_msgs?session_id=' + t + '&talker_id=' + t + '&session_type=1&size=' + n + '&build=0&mobi_app=web')
+  const msgs = (j.data && j.data.messages) || []
+  if (!msgs.length) return '这个会话里还没消息。'
+  const name = await cardName(t)
+  const myUid = String(loadCookie().jar.DedeUserID || '')
+  const out = ['和 ' + (name || t) + ' 的私信（最近 ' + msgs.length + ' 条）：']
+  for (const m of [...msgs].reverse()) {
+    const mine = String(m.sender_uid) === myUid
+    out.push((mine ? '我' : (name || t)) + ' ' + fmtTime(Math.floor((m.timestamp || 0) / 1000)) + '：' + clip(pmPreview(m), 120))
+  }
+  return out.join('\n')
+}
+
+async function sendPmText(a) {
+  const uid = String(a.uid || '').trim()
+  const text = String(a.message || '').trim()
+  if (!/^\d+$/.test(uid)) throw new Error('要给我对方的 UID（数字）')
+  if (!text) throw new Error('私信内容是空的')
+  if (text.length > 500) throw new Error('私信太长了（' + text.length + ' 字，上限 500）')
+  const { jar, cookie } = loadCookie()
+  if (!jar.bili_jct) throw new Error('登录态里没有 bili_jct，可能要重新扫码')
+  const form = new URLSearchParams({
+    'msg[content]': JSON.stringify({ content: text }),
+    'msg[msg_type]': '1',
+    'msg[receiver_id]': uid,
+    'msg[receiver_type]': '1',
+    'msg[timestamp]': String(Math.floor(Date.now() / 1000)),
+    'msg[dev_id]': '3727842191532',
+    'csrf': jar.bili_jct,
+    'csrf_token': jar.bili_jct,
+    'build': '0',
+    'mobi_app': 'web',
+    'plat': '1',
+  })
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 12000)
+  try {
+    const r = await fetch('https://api.vc.bilibili.com/web_im/v1/web_im/send_msg', {
+      method: 'POST',
+      headers: { 'User-Agent': UA, 'Referer': 'https://www.bilibili.com/', Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form,
+      signal: ctl.signal,
+    })
+    if (!r.ok) throw new Error('HTTP ' + r.status)
+    const j = await r.json()
+    if (j.code !== 0) throw new Error('B 站回了「' + j.message + '」（code ' + j.code + '）')
+    return '已发私信给 uid ' + uid + '：' + clip(text, 200)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 function wrap(fn) {
   return async (args) => {
     try {
@@ -282,5 +369,32 @@ export function apply(ctx) {
     isConcurrencySafe: () => false,
     output: { schema: {}, render },
     execute: wrap((a) => addCommentText(a)),
+  })
+
+  ctx.tools.register({
+    name: 'bili_my_pms',
+    description: '看 B 站私信会话列表：谁发过信、每会话未读数、最后一条预览。只读。',
+    parameters: { type: 'object', properties: { limit: { type: 'number', description: '要几个会话，默认 10' } }, additionalProperties: false },
+    isConcurrencySafe: () => true,
+    output: { schema: {}, render },
+    execute: wrap((a) => sessionsText(a.limit)),
+  })
+
+  ctx.tools.register({
+    name: 'bili_my_pm',
+    description: '读和某个人的 B 站私信内容。给对方的 UID（数字）。只读。',
+    parameters: { type: 'object', properties: { talker: { type: 'string', description: '对方的 UID（数字）' }, limit: { type: 'number', description: '要几条，默认 10' } }, required: ['talker'], additionalProperties: false },
+    isConcurrencySafe: () => true,
+    output: { schema: {}, render },
+    execute: wrap((a) => pmText(a.talker, a.limit)),
+  })
+
+  ctx.tools.register({
+    name: 'bili_send_pm',
+    description: '给某个 UID 发一条 B 站私信。这是对外发声，必须先让老大看过内容并点头，才能调用。',
+    parameters: { type: 'object', properties: { uid: { type: 'string', description: '对方的 UID（数字）' }, message: { type: 'string', description: '私信内容' } }, required: ['uid', 'message'], additionalProperties: false },
+    isConcurrencySafe: () => false,
+    output: { schema: {}, render },
+    execute: wrap((a) => sendPmText(a)),
   })
 }
