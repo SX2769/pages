@@ -1,0 +1,15 @@
+name: fetch-m7a
+on: workflow_dispatch
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: download
+        run: |
+          mkdir -p out
+          curl -L --retry 5 -o out/March7thAssistant_full_android.apk https://github.com/moesnow/March7thAssistant/releases/download/v2026.12.26/March7thAssistant_full_android.apk
+          sha256sum out/March7thAssistant_full_android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m7a-apk
+          path: out/March7thAssistant_full_android.apk
