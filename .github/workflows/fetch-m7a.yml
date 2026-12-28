@@ -7,22 +7,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: chunk upload to temp.sh
+      - name: chunk upload multi host
         run: |
           curl -sL --retry 5 -o m7a.apk https://github.com/moesnow/March7thAssistant/releases/download/v2026.12.26/March7thAssistant_full_android.apk
           echo "15275063850f8e89503f79f82c0934ba798764a950606bf993a3f99822fd91cf  m7a.apk" | sha256sum -c -
           mkdir -p m7a_parts
-          split -b 30000000 m7a.apk m7a_parts/part-
+          split -b 25000000 m7a.apk m7a_parts/part-
           : > m7a_upload_urls.txt
           for f in m7a_parts/part-*; do
             name=$(basename "$f")
-            url=$(curl -sS --max-time 120 -F "file=@$f" https://temp.sh/upload) || url="FAIL"
-            echo "$name $url" >> m7a_upload_urls.txt
-            echo "$name -> $url"
+            echo "== $name" >> m7a_upload_urls.txt
+            echo "FILEIO $(curl -sS --max-time 120 -F "file=@$f" https://file.io)" >> m7a_upload_urls.txt
+            echo "LITTER $(curl -sS --max-time 120 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$f" https://litterbox.catbox.moe/resources/internals/api.php)" >> m7a_upload_urls.txt
+            echo "CATBOX $(curl -sS --max-time 120 -F "reqtype=fileupload" -F "fileToUpload=@$f" https://catbox.moe/user/api.php)" >> m7a_upload_urls.txt
           done
           rm -f m7a.apk m7a_parts/part-*
           git config user.name github-actions
           git config user.email actions@github.com
           git add m7a_upload_urls.txt m7a_parts
-          git commit -m "temp: chunk upload urls"
+          git commit -m "temp: multi host urls"
           git push
