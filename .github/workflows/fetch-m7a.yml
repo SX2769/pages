@@ -1,15 +1,22 @@
 name: fetch-m7a
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - name: download
+      - uses: actions/checkout@v4
+      - name: download and split
         run: |
-          mkdir -p out
-          curl -L --retry 5 -o out/March7thAssistant_full_android.apk https://github.com/moesnow/March7thAssistant/releases/download/v2026.12.26/March7thAssistant_full_android.apk
-          sha256sum out/March7thAssistant_full_android.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: m7a-apk
-          path: out/March7thAssistant_full_android.apk
+          curl -L --retry 5 -o m7a.apk https://github.com/moesnow/March7thAssistant/releases/download/v2026.12.26/March7thAssistant_full_android.apk
+          echo "15275063850f8e89503f79f82c0934ba798764a950606bf993a3f99822fd91cf  m7a.apk" | sha256sum -c -
+          mkdir -p m7a_parts
+          split -b 80000000 m7a.apk m7a_parts/part-
+          ls -la m7a_parts
+          rm m7a.apk
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add m7a_parts
+          git commit -m "temp: m7a apk parts"
+          git push
