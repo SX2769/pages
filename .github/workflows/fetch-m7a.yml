@@ -7,13 +7,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: download and upload to temp.sh
+      - name: download and upload
         run: |
           curl -L --retry 5 -o m7a.apk https://github.com/moesnow/March7thAssistant/releases/download/v2026.12.26/March7thAssistant_full_android.apk
           echo "15275063850f8e89503f79f82c0934ba798764a950606bf993a3f99822fd91cf  m7a.apk" | sha256sum -c -
-          url=          echo "URL: "
-          printf '%s' "" > m7a_url.txt
-          rm m7a.apk
+          URL="$(curl -sS --fail -F 'file=@m7a.apk' https://temp.sh/upload)"
+          echo "URL: $URL"
+          printf '%s' "$URL" > m7a_url.txt
+          rm -f m7a.apk
           git config user.name github-actions
           git config user.email actions@github.com
           git add m7a_url.txt
