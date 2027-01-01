@@ -1,0 +1,28 @@
+{
+  "name": "@luoxi/plugin-qwen-image",
+  "version": "0.1.0",
+  "description": "洛汐画图：调千问 AI 平台的 qwen-image 画图/改图，带记账、月上限和同想法限次。",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "package.json",
+    "locale"
+  ],
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.18.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
