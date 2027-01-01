@@ -1,0 +1,13 @@
+- insert:
+    - id: luoxi-qwen-image
+      name: '@luoxi/plugin-qwen-image'
+      config:
+        model: qwen-image-3.5
+        size: "1024*1024"
+        count: 1
+        monthlyLimit: 10
+        warnThreshold: 80
+        maxTries: 3
+        promptExtend: true
+        watermark: false
+        outDir: "/sdcard/Download/洛汐的小窝/材料/自己做的/画图"
