@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "洛汐画图",
-    "description": "调千问 AI 平台的 qwen-image 画图/改图，带记账、月上限和同想法限次。"
+    "description": "调千问 AI 平台的 qwen-image 画图/改图，支持 1:1 / 16:9 / 9:16 / 4:3 / 3:4 比例，带记账、月上限和同想法限次。"
   }
 }
