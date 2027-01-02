@@ -17,7 +17,8 @@ export const name = 'luoxi-qwen-image'
 
 export const Config = Schema.object({
   model: Schema.union(['qwen-image-3.5', 'qwen-image-3.0-pro']).default('qwen-image-3.5').description('默认模型'),
-  size: Schema.union(['1024*1024', '2048*2048']).default('1024*1024').description('默认尺寸（1K / 2K）'),
+  size: Schema.union(['1024*1024', '2048*2048']).default('1024*1024').description('默认尺寸档（1K / 2K）'),
+  ratio: Schema.union(['1:1', '16:9', '9:16', '4:3', '3:4']).default('1:1').description('默认画面比例（和尺寸档一起换算成宽*高）'),
   count: Schema.number().default(1).description('默认张数（1–6）'),
   monthlyLimit: Schema.number().default(10).description('每月估算上限（元）；0 为不限'),
   warnThreshold: Schema.number().default(80).description('预警阈值（%）'),
@@ -28,6 +29,16 @@ export const Config = Schema.object({
 })
 
 // 元/张：[1K, 2K]；inp 是每张参考图
+// 画面比例 → 按尺寸档换算成「宽*高」：1K 档长边 1024，2K 档长边 2048
+const RATIOS = { '1:1': [1, 1], '16:9': [16, 9], '9:16': [9, 16], '4:3': [4, 3], '3:4': [3, 4] }
+function sizeFor(ratio, baseSize) {
+  const r = RATIOS[ratio]
+  if (!r) return null
+  const base = String(baseSize).startsWith('2048') ? 2048 : 1024
+  const long = Math.max(r[0], r[1])
+  return `${Math.round(base * r[0] / long / 8) * 8}*${Math.round(base * r[1] / long / 8) * 8}`
+}
+
 const PRICES = {
   'qwen-image-3.5': { gen: [0.08, 0.16], inp: 0.05 },
   'qwen-image-3.0-pro': { gen: [0.25, 0.5], inp: 0.02 },
@@ -104,7 +115,7 @@ export function apply(ctx, rawConfig) {
   ctx.tools.register({
     name: 'qwen_image',
     description: '用千问 AI 平台的 qwen-image 画图或改图。只给 prompt 是文生图；给 image（本地路径或网址，可多张）加 prompt 是改图/合成。'
-      + `默认模型 ${cfg.model}，默认尺寸 ${cfg.size}，默认 ${cfg.count} 张。每次成功调用会记账；到月上限（¥${cfg.monthlyLimit}）自动拒绝；`
+      + `默认模型 ${cfg.model}，默认尺寸 ${sizeFor(cfg.ratio, cfg.size)}（${cfg.ratio}，${cfg.size} 档），默认 ${cfg.count} 张。每次成功调用会记账；到月上限（¥${cfg.monthlyLimit}）自动拒绝；`
       + `同一个想法最多连着画 ${cfg.maxTries} 张（相同提示词超过就拒），不满意先停下给老大看，他点头再继续。`
       + '出图存到 outDir，回复里带上路径。参数 check=true 只查本月用量不画图。',
     parameters: {
@@ -117,7 +128,7 @@ export function apply(ctx, rawConfig) {
           description: '参考图：本地图片路径或 http(s) 网址；3.5 最多 10 张，3.0 Pro 最多 3 张。',
         },
         model: { type: 'string', enum: ['qwen-image-3.5', 'qwen-image-3.0-pro'], description: '临时换模型（默认用配置里的）。' },
-        size: { type: 'string', enum: ['1024*1024', '2048*2048'], description: '临时换尺寸（默认用配置里的）。' },
+        size: { type: 'string', description: '临时换尺寸：宽*高（如 1366*768），或比例（1:1 / 16:9 / 9:16 / 4:3 / 3:4，按默认尺寸档换算）；默认用配置里的比例。' },
         n: { type: 'number', description: '临时换张数（1–6）。' },
         check: { type: 'boolean', description: 'true：只查本月用量，不画图不花钱。' },
       },
@@ -147,9 +158,10 @@ export function apply(ctx, rawConfig) {
       const model = args?.model || cfg.model
       if (!PRICES[model]) return { content: [{ type: 'text', text: `不认识的模型：${model}` }] }
 
-      const size = args?.size || cfg.size
-      const m = /^(\d+)\*(\d+)$/.exec(String(size))
-      if (!m) return { content: [{ type: 'text', text: `尺寸格式不对：${size}（要 宽*高）` }] }
+      const wantSize = args?.size || cfg.ratio
+      const size = RATIOS[wantSize] ? sizeFor(wantSize, cfg.size) : String(wantSize)
+      const m = /^(\d+)\*(\d+)$/.exec(size)
+      if (!m) return { content: [{ type: 'text', text: `尺寸格式不对：${wantSize}（要 宽*高，或 1:1 / 16:9 / 9:16 / 4:3 / 3:4 这样的比例）` }] }
       const pixels = Number(m[1]) * Number(m[2])
       if (pixels < 512 * 512 || pixels > 2048 * 2048) return { content: [{ type: 'text', text: `尺寸超出范围：${size}（总像素 512×512 到 2048×2048）` }] }
 
