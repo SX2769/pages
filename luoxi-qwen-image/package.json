@@ -1,7 +1,7 @@
 {
   "name": "@luoxi/plugin-qwen-image",
-  "version": "0.1.0",
-  "description": "洛汐画图：调千问 AI 平台的 qwen-image 画图/改图，带记账、月上限和同想法限次。",
+  "version": "0.2.0",
+  "description": "洛汐画图：调千问 AI 平台的 qwen-image 画图/改图，支持常用画面比例，带记账、月上限和同想法限次。",
   "type": "module",
   "private": true,
   "license": "MIT",
