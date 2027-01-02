@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Luoxi Draw",
-    "description": "Draw/edit images with Qwen-Image on the Qianwen AI platform, with usage ledger, monthly limit and try cap."
+    "description": "Draw/edit images with Qwen-Image on the Qianwen AI platform, with 1:1 / 16:9 / 9:16 / 4:3 / 3:4 aspect ratios, usage ledger, monthly limit and try cap."
   }
 }
