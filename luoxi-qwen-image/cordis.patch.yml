@@ -4,6 +4,7 @@
       config:
         model: qwen-image-3.5
         size: "1024*1024"
+        ratio: "1:1"
         count: 1
         monthlyLimit: 10
         warnThreshold: 80
